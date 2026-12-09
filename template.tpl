@@ -570,6 +570,7 @@ const injectScript = require('injectScript');
 const makeTableMap = require('makeTableMap');
 const makeNumber   = require('makeNumber');
 const setInWindow  = require('setInWindow');
+const copyFromWindow = require('copyFromWindow');
 const log          = require('logToConsole');
 
 // Dev CDN (ztracker build mới nhất, logApi = dev-log.adtima.vn) — chưa lên production
@@ -584,8 +585,35 @@ const fail = function(msg) {
 
 if (!pixelId) return fail('Pixel ID is required.');
 
-const cacheToken = TRACKER_BASE + '#' + pixelId;
-setInWindow('_ztrk', {pid: pixelId, queue: []}, false);
+// Every Zalo Pixel tag on a page shares one window._ztrk.pid — a comma-separated list of all
+// pixelIds. The ztracker build reads it (unconditionally, not via document.currentScript which is
+// null for async-injected scripts) and fires one /ptrck/events, and tracks conversions, per id.
+// APPEND this tag's pixelId instead of writing a single value: the old
+// setInWindow('_ztrk', {pid: pixelId}, false) refused to overwrite an existing _ztrk, so with two
+// pixels on one page only the earlier-loading tag's pixelId survived and the other pixel was never
+// tracked. A duplicate id (e.g. an init + track tag for the same pixel) is added only once.
+const existing = copyFromWindow('_ztrk');
+if (existing) {
+  const ids = (existing.pid || '').split(',');
+  // Only extend the list while ztracker has not initialised yet (no .ready stamp). Every pixel
+  // tag fires on page load before the async script finishes, so the full list is in place by the
+  // time ztracker reads it. Once it is running it has already consumed the list, and overwriting
+  // the live _ztrk would drop the handlers it put on the object — a pixel introduced only after
+  // load is a separate, rare case handled by ztracker's runtime pid signal, not here.
+  if (ids.indexOf(pixelId) === -1 && !existing.ready) {
+    ids.push(pixelId);
+    existing.pid = ids.join(',');
+    setInWindow('_ztrk', existing, true);
+  }
+} else {
+  setInWindow('_ztrk', {pid: pixelId, queue: []}, false);
+}
+
+// Constant cache token (not per-pixel): GTM injects and executes ztracker.js exactly once no
+// matter how many pixel tags fire, so its single init reads the full pid list above and tracks
+// every pixel. A per-pixel token used to re-inject the script for each pixel, re-running the
+// page-view fetch and relying on the (unreliable) document.currentScript ?id path.
+const cacheToken = TRACKER_BASE;
 
 if (data.action === 'initialize') {
   injectScript(TRACKER_BASE, data.gtmOnSuccess, data.gtmOnFailure, cacheToken);
@@ -901,8 +929,33 @@ scenarios:
     assertApi('gtmOnFailure').wasCalled();
     assertApi('injectScript').wasNotCalled();
 
+- name: Second pixel appends its id to the shared pid list
+  code: |-
+    mockData.action = 'initialize';
+    mockData.pixelId = '7060000000000000002';
+    var written;
+    mock('copyFromWindow', function(key) {
+      return key === '_ztrk' ? {pid: '7060000000000000001', queue: []} : undefined;
+    });
+    mock('setInWindow', function(key, value) { if (key === '_ztrk') written = value; });
+    runCode(mockData);
+    assertThat(written.pid).isEqualTo('7060000000000000001,7060000000000000002');
+
+- name: Same pixel id is not written again
+  code: |-
+    mockData.action = 'initialize';
+    mockData.pixelId = '7060000000000000001';
+    var writeCount = 0;
+    mock('copyFromWindow', function(key) {
+      return key === '_ztrk' ? {pid: '7060000000000000001', queue: []} : undefined;
+    });
+    mock('setInWindow', function() { writeCount++; });
+    runCode(mockData);
+    assertThat(writeCount).isEqualTo(0);
+
 setup: |-
   mock('setInWindow', function() {});
+  mock('copyFromWindow', function() {});
   mock('callInWindow', function() {});
   mock('injectScript', function(url, onSuccess) { onSuccess(); });
   mock('makeTableMap', function(arr, k, v) {
@@ -995,8 +1048,10 @@ Zalo Pixel → thêm **Trigger Exception** mới dùng biến built-in
 
 ## Tracker contract
 
-Pixel ID is passed via window._ztrk.pid (set BEFORE injectScript).
-ztracker.js reads _ztrk.pid in constructor → calls pageView → fetches /ptrck/events.
+Pixel ID is appended to window._ztrk.pid (a comma-separated list) BEFORE injectScript. Every
+pixel tag on the page adds its own id, so multiple pixels are all tracked — not just the one
+whose tag loaded first. injectScript uses a constant cache token, so ztracker.js loads once.
+ztracker.js reads _ztrk.pid in constructor → one pageView per id → fetches /ptrck/events per id.
 After script load: ztrq('track', eventName, params) via injectScript callback.
 
 ztrq('track', eventName, params) → handleStandardEvent() → logs kind=5
