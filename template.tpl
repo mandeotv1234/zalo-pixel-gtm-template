@@ -687,7 +687,9 @@ if (data.action === 'initialize') {
   params._eventTrigger = 'GTM';
 
   injectScript(TRACKER_BASE, function() {
-    callInWindow('ztrq', 'track', eventName, params);
+    // Pass pixelId as the 4th arg so ztracker logs this conversion ONLY for this tag's pixel,
+    // not every pixel registered on the page (avoids cross-logging on multi-pixel pages).
+    callInWindow('ztrq', 'track', eventName, params, pixelId);
     data.gtmOnSuccess();
   }, data.gtmOnFailure, cacheToken);
 }
@@ -808,7 +810,7 @@ scenarios:
     mockData.eventType = 'standard';
     mockData.standardEventName = 'ViewContent';
     runCode(mockData);
-    assertApi('callInWindow').wasCalledWith('ztrq', 'track', 'ViewContent', { _eventTrigger: 'GTM' });
+    assertApi('callInWindow').wasCalledWith('ztrq', 'track', 'ViewContent', { _eventTrigger: 'GTM' }, '7060000000000000001');
     assertApi('gtmOnSuccess').wasCalled();
 
 - name: Track - custom event fires with correct name
@@ -817,7 +819,7 @@ scenarios:
     mockData.eventType = 'custom';
     mockData.customEventName = 'BookDemo';
     runCode(mockData);
-    assertApi('callInWindow').wasCalledWith('ztrq', 'track', 'BookDemo', { _eventTrigger: 'GTM' });
+    assertApi('callInWindow').wasCalledWith('ztrq', 'track', 'BookDemo', { _eventTrigger: 'GTM' }, '7060000000000000001');
     assertApi('gtmOnSuccess').wasCalled();
 
 - name: Track - custom event forwards content_id and content_type
@@ -832,7 +834,7 @@ scenarios:
       content_id: 'sp001',
       content_type: 'product',
       _eventTrigger: 'GTM'
-    });
+    }, '7060000000000000001');
     assertApi('gtmOnSuccess').wasCalled();
 
 - name: Track - custom event contents bound to a variable forwards the raw string
@@ -845,7 +847,7 @@ scenarios:
     assertApi('callInWindow').wasCalledWith('ztrq', 'track', 'Purchase', {
       contents: '401,402',
       _eventTrigger: 'GTM'
-    });
+    }, '7060000000000000001');
     assertApi('gtmOnSuccess').wasCalled();
 
 - name: Track - custom event contents left blank (no variable bound) does not throw
@@ -855,7 +857,7 @@ scenarios:
     mockData.customEventName = 'Contact';
     mockData.customEventContents = undefined;
     runCode(mockData);
-    assertApi('callInWindow').wasCalledWith('ztrq', 'track', 'Contact', { _eventTrigger: 'GTM' });
+    assertApi('callInWindow').wasCalledWith('ztrq', 'track', 'Contact', { _eventTrigger: 'GTM' }, '7060000000000000001');
     assertApi('gtmOnSuccess').wasCalled();
 
 - name: Track - Search missing query still fires (no longer required)
@@ -865,7 +867,7 @@ scenarios:
     mockData.standardEventName = 'Search';
     mockData.searchQuery = '';
     runCode(mockData);
-    assertApi('callInWindow').wasCalledWith('ztrq', 'track', 'Search', { _eventTrigger: 'GTM' });
+    assertApi('callInWindow').wasCalledWith('ztrq', 'track', 'Search', { _eventTrigger: 'GTM' }, '7060000000000000001');
     assertApi('gtmOnSuccess').wasCalled();
 
 - name: Track - Search with query succeeds
@@ -885,7 +887,7 @@ scenarios:
     mockData.purchaseCurrency = '';
     mockData.purchaseValue = 500000;
     runCode(mockData);
-    assertApi('callInWindow').wasCalledWith('ztrq', 'track', 'Purchase', { value: 500000, _eventTrigger: 'GTM' });
+    assertApi('callInWindow').wasCalledWith('ztrq', 'track', 'Purchase', { value: 500000, _eventTrigger: 'GTM' }, '7060000000000000001');
     assertApi('gtmOnSuccess').wasCalled();
 
 - name: Track - Purchase with currency and value succeeds
@@ -908,7 +910,7 @@ scenarios:
     assertApi('callInWindow').wasCalledWith('ztrq', 'track', 'AddToWishlist', {
       contents: '401,402',
       _eventTrigger: 'GTM'
-    });
+    }, '7060000000000000001');
     assertApi('gtmOnSuccess').wasCalled();
 
 - name: Track - always marks the submission as GTM-originated via _eventTrigger
@@ -919,7 +921,7 @@ scenarios:
     mockData.additionalParams = [{ key: '_eventTrigger', value: 'not-gtm' }];
     runCode(mockData);
     // additionalParams can never override the reserved key — set last, wins regardless of order.
-    assertApi('callInWindow').wasCalledWith('ztrq', 'track', 'AnyEvent', { _eventTrigger: 'GTM' });
+    assertApi('callInWindow').wasCalledWith('ztrq', 'track', 'AnyEvent', { _eventTrigger: 'GTM' }, '7060000000000000001');
     assertApi('gtmOnSuccess').wasCalled();
 
 - name: Missing pixelId fails immediately
